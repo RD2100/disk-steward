@@ -318,12 +318,14 @@ python tests\test_smoke.py
 
 当前是单个线程逐项遍历；NTFS 卷上会走目录项批量枚举的快路径，非 NTFS 卷会自动回退到逐项慢路径。原始 NTFS/MFT 解析、并行扫描、Windows 原生回收站接口、SQLite 台账、按文件内容判重都还没实现。
 
+**已知缺陷（v0.2.0）：** `scripts/recycle_exact.ps1` 的保护路径前缀比较没有统一 8.3 短路径与长路径。普通长路径场景工作正常；当 `DISK_STEWARD_EXTRA_PROTECTED` 用短路径别名（如 `C:\Users\RUNNER~1\...`）而传入路径是长路径时，额外保护可能匹配不上。修复前不要用短路径别名配置保护目录；修复会按代码改动流程走 PR 并补短路径用例。
+
 ## 项目状态与验证
 
 - 当前版本：v0.2.0（见 `scripts/disk_steward_core/Cargo.toml`）。
-- 2026-12-21 本地验证（v0.2.0 源码）：`cargo test --locked` 53 项通过、0 项失败；`python tests/test_smoke.py` 全部通过（`ALL SMOKE TESTS PASSED`）；`python scripts/disk_steward.py --version` 输出 `disk-steward-core 0.2.0`。
-- 预编译内核单独放在本仓 [Releases](https://github.com/RD2100/disk-steward/releases) 页面（不入库）。每个版本的 Release 说明会写明对应 tag、从该 tag 重新构建的产物、SHA-256 校验值与验证结果。
-- GitHub Actions：仓库配置了 `Governance` 和 `Windows checks` 两个工作流。截至 2026-12-21，运行因仓库账户计费/额度限制没能启动（job 未执行，注解原文：`The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings`），所以这里不放 CI 通过徽章。本地等价检查见上一条。
+- 2026-12-22 本地验证（tag `v0.2.0` 源码，从正式仓库干净克隆）：`cargo test --locked` 53 项通过、0 项失败；`python tests/test_smoke.py` 全部通过（`ALL SMOKE TESTS PASSED`）；`python scripts/disk_steward.py --version` 输出 `disk-steward-core 0.2.0`。
+- 预编译内核单独放在本仓 [Releases](https://github.com/RD2100/disk-steward/releases) 页面（不入库）。v0.2.0 已发布：tag `v0.2.0`，资产 `disk-steward-core-v0.2.0-windows-x64.exe`（SHA-256 `023A8D39F75E7A4E391EBB342534761B149B51C92F3AA2CB30FF30E1CF83EAFF`）与 `.sha256` 校验文件；每个版本的 Release 说明写明对应 tag、构建方式、SHA-256 与验证结果。
+- GitHub Actions：仓库配置了 `Governance` 和 `Windows checks` 两个工作流。首次推送时两次运行因账户计费/支出上限未启动（注解原文：`The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings`）；2026-12-22 仓库转为 public 后重跑（attempt 2）：`Governance` 通过；`Windows checks` 启动后通过了 Rust 单测（53 passed）与 release 构建，但在 `Run smoke test` 失败（`extra-protected rc=0`）。本地复现根因是 `scripts/recycle_exact.ps1` 的保护路径比较没有统一 8.3 短路径与长路径（GitHub runner 的 `TEMP` 为 `C:\Users\RUNNER~1\...` 短路径，与展开成长路径的 `-LiteralPath` 不匹配，测试夹具被真的回收）。这是 v0.2.0 的已知缺陷，修复前请不要用短路径别名配置保护目录。这里不放 CI 通过徽章，也没有为了变绿删改门禁。
 - 待办与发布约定见 [docs/README.md](docs/README.md)。
 
 ## License
