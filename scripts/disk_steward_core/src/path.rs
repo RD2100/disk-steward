@@ -61,6 +61,140 @@ pub fn norm_key(path: &str) -> String {
     path.replace('/', "\\").to_lowercase()
 }
 
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetLongPathNameW(
+        lpszShortPath: *const u16,
+        lpszLongPath: *mut u16,
+        cchBuffer: u32,
+    ) -> u32;
+}
+
+#[cfg(windows)]
+fn query_long_path(path: &str) -> std::io::Result<Option<String>> {
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut cap: usize = 260;
+    loop {
+        let mut buf = vec![0u16; cap];
+        let n = unsafe {
+            GetLongPathNameW(wide.as_ptr(), buf.as_mut_ptr(), cap as u32)
+        };
+        if n == 0 {
+            let err = std::io::Error::last_os_error();
+            let code = err.raw_os_error().unwrap_or(0);
+            // ERROR_FILE_NOT_FOUND (2) / ERROR_PATH_NOT_FOUND (3): this
+            // component does not exist; caller may expand an existing ancestor.
+            if code == 2 || code == 3 {
+                return Ok(None);
+            }
+            return Err(err);
+        }
+        let n = n as usize;
+        if n < cap {
+            buf.truncate(n);
+            return Ok(Some(String::from_utf16_lossy(&buf)));
+        }
+        cap = n.saturating_add(1);
+    }
+}
+
+/// Expand 8.3 short-name components using the nearest existing ancestor.
+/// Only not-found errors fall back to the lexical path; other Win32 errors
+/// (access denied, invalid name, buffer failure, ...) are returned so
+/// protection checks fail closed instead of comparing uncanonicalized strings.
+#[cfg(windows)]
+fn resolve_long_path(path: &str) -> std::io::Result<String> {
+    let mut current = path.trim_end_matches('\\').to_string();
+    if current.ends_with(':') {
+        current.push('\\');
+    }
+    let mut suffix: Vec<String> = Vec::new();
+    loop {
+        match query_long_path(&current)? {
+            Some(long) => {
+                let mut out = long.trim_end_matches('\\').to_string();
+                for seg in suffix.iter().rev() {
+                    if !out.ends_with('\\') {
+                        out.push('\\');
+                    }
+                    out.push_str(seg);
+                }
+                if out.len() == 2 && out.ends_with(':') {
+                    out.push('\\');
+                }
+                return Ok(out);
+            }
+            None => {
+                if current.len() <= 3 {
+                    // Even the drive root is not found (e.g. drive absent):
+                    // there is no existing short-name alias to resolve.
+                    return Ok(path.to_string());
+                }
+                let Some(idx) = current.rfind('\\') else {
+                    return Ok(path.to_string());
+                };
+                if idx < 2 {
+                    return Ok(path.to_string());
+                }
+                suffix.push(current[idx + 1..].to_string());
+                current.truncate(idx);
+                if current.len() == 2 && current.ends_with(':') {
+                    current.push('\\');
+                }
+            }
+        }
+    }
+}
+
+/// Canonical comparison key. On Windows this expands existing 8.3 short-name
+/// components via `GetLongPathNameW` before the case-insensitive lexical key.
+/// API failures on existing paths return an error (fail-closed).
+pub fn canonical_key(path: &str) -> CoreResult<String> {
+    #[cfg(windows)]
+    {
+        match resolve_long_path(path) {
+            Ok(long) => Ok(norm_key(&long)),
+            Err(e) => Err(CoreError::safety(format!(
+                "cannot canonicalize path for comparison '{path}': {e}"
+            ))),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(norm_key(path))
+    }
+}
+
+#[cfg(all(test, windows))]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetShortPathNameW(
+        lpszLongPath: *const u16,
+        lpszShortPath: *mut u16,
+        cchBuffer: u32,
+    ) -> u32;
+}
+
+#[cfg(all(test, windows))]
+pub(crate) fn short_path_for_test(path: &str) -> String {
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut cap: usize = 260;
+    loop {
+        let mut buf = vec![0u16; cap];
+        let n = unsafe { GetShortPathNameW(wide.as_ptr(), buf.as_mut_ptr(), cap as u32) };
+        if n == 0 {
+            return path.to_string();
+        }
+        let n = n as usize;
+        if n < cap {
+            buf.truncate(n);
+            return String::from_utf16_lossy(&buf);
+        }
+        cap = n.saturating_add(1);
+    }
+}
+
 /// True when `child_key` equals `parent_key` or is inside it.
 pub fn is_within(child_key: &str, parent_key: &str) -> bool {
     if child_key == parent_key {
@@ -129,5 +263,29 @@ mod tests {
         assert_eq!(norm_key(r"C:\Users\X"), r"c:\users\x");
         assert_eq!(components("C:\\A\\B"), vec!["c:", "a", "b"]);
         assert_eq!(basename(r"C:\A\b.txt"), "b.txt");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn canonical_key_expands_short_and_long_aliases() {
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base = std::env::temp_dir().join(format!(
+            "ds-rs-path-{}-{stamp}",
+            std::process::id()
+        ));
+        let long_dir = base.join("protected-long-directory").join("sub");
+        fs::create_dir_all(&long_dir).unwrap();
+        let long_s = long_dir.to_string_lossy().to_string();
+        let short_s = short_path_for_test(&long_s);
+        assert_eq!(
+            canonical_key(&long_s).unwrap(),
+            canonical_key(&short_s).unwrap()
+        );
+        let _ = fs::remove_dir_all(&base);
     }
 }

@@ -10,7 +10,7 @@
 
 use crate::config::RulesConfig;
 use crate::error::{CoreError, CoreResult};
-use crate::path::{components, is_within, norm_key, parse_abs_path};
+use crate::path::{canonical_key, components, is_within, parse_abs_path};
 use std::collections::HashSet;
 
 pub trait ProtectionPolicy {
@@ -26,16 +26,24 @@ pub struct ConfigPolicy {
 }
 
 impl ConfigPolicy {
-    pub fn from_config(cfg: &RulesConfig) -> Self {
-        Self {
-            subtree_keys: cfg.protected_subtree.iter().map(|p| norm_key(p)).collect(),
-            exact_keys: cfg.protected_exact.iter().map(|p| norm_key(p)).collect(),
+    pub fn from_config(cfg: &RulesConfig) -> CoreResult<Self> {
+        Ok(Self {
+            subtree_keys: cfg
+                .protected_subtree
+                .iter()
+                .map(|p| canonical_key(p))
+                .collect::<CoreResult<Vec<_>>>()?,
+            exact_keys: cfg
+                .protected_exact
+                .iter()
+                .map(|p| canonical_key(p))
+                .collect::<CoreResult<Vec<_>>>()?,
             forbidden_components: cfg
                 .forbidden_components
                 .iter()
                 .map(|c| c.to_lowercase())
                 .collect(),
-        }
+        })
     }
 
     #[cfg(test)]
@@ -45,8 +53,14 @@ impl ConfigPolicy {
         forbidden: &[&str],
     ) -> Self {
         Self {
-            subtree_keys: subtree.iter().map(|p| norm_key(p)).collect(),
-            exact_keys: exact.iter().map(|p| norm_key(p)).collect(),
+            subtree_keys: subtree
+                .iter()
+                .map(|p| canonical_key(p).expect("test subtree path must canonicalize"))
+                .collect(),
+            exact_keys: exact
+                .iter()
+                .map(|p| canonical_key(p).expect("test exact path must canonicalize"))
+                .collect(),
             forbidden_components: forbidden.iter().map(|c| c.to_lowercase()).collect(),
         }
     }
@@ -55,7 +69,7 @@ impl ConfigPolicy {
 impl ProtectionPolicy for ConfigPolicy {
     fn check(&self, path: &str) -> CoreResult<()> {
         let normalized = parse_abs_path(path)?;
-        let key = norm_key(&normalized);
+        let key = canonical_key(&normalized)?;
         for comp in components(&key) {
             if self.forbidden_components.contains(&comp) {
                 return Err(CoreError::safety(format!(
@@ -120,5 +134,42 @@ mod tests {
     fn invalid_path_is_usage_error() {
         let p = ConfigPolicy::from_lists(&[], &[], &[]);
         assert_eq!(p.check("relative").unwrap_err().code(), 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn short_and_long_protected_paths_are_equivalent() {
+        use crate::path::short_path_for_test;
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base = std::env::temp_dir().join(format!(
+            "ds-rs-policy-{}-{stamp}",
+            std::process::id()
+        ));
+        let prot = base.join("protected-long-directory");
+        let sub = prot.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        let prot_s = prot.to_string_lossy().to_string();
+        let sub_s = sub.to_string_lossy().to_string();
+        let prot_short = short_path_for_test(&prot_s);
+        let sub_short = short_path_for_test(&sub_s);
+
+        let short_subtree = ConfigPolicy::from_lists(&[prot_short.as_str()], &[], &[]);
+        let err = short_subtree.check(&sub_s).unwrap_err();
+        assert!(err.to_string().contains("protected path overlap"), "{err}");
+        let long_subtree = ConfigPolicy::from_lists(&[prot_s.as_str()], &[], &[]);
+        let err = long_subtree.check(&sub_short).unwrap_err();
+        assert!(err.to_string().contains("protected path overlap"), "{err}");
+
+        let short_exact = ConfigPolicy::from_lists(&[], &[prot_short.as_str()], &[]);
+        assert!(short_exact.check(&prot_s).is_err());
+        let long_exact = ConfigPolicy::from_lists(&[], &[prot_s.as_str()], &[]);
+        assert!(long_exact.check(&prot_short).is_err());
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

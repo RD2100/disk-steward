@@ -5,7 +5,7 @@
 //! is always a hard Config error (exit code 2); no embedded fallback exists.
 
 use crate::error::{CoreError, CoreResult};
-use crate::path::{norm_key, parse_abs_path};
+use crate::path::{canonical_key, parse_abs_path};
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::path::Path;
@@ -146,7 +146,10 @@ fn validate_raw(cfg: RawConfig, skill_dir: &Path, source_path: &str) -> CoreResu
     let mut seen = HashSet::new();
     for raw in &cfg.protected.subtree {
         if let Some(p) = resolve_path(raw, skill_dir)? {
-            if seen.insert(norm_key(&p)) {
+            let key = canonical_key(&p).map_err(|e| {
+                CoreError::config(format!("cannot canonicalize protected path '{p}': {e}"))
+            })?;
+            if seen.insert(key) {
                 subtree.push(p);
             }
         }
@@ -155,7 +158,10 @@ fn validate_raw(cfg: RawConfig, skill_dir: &Path, source_path: &str) -> CoreResu
     let mut seen_exact = HashSet::new();
     for raw in &cfg.protected.exact {
         if let Some(p) = resolve_path(raw, skill_dir)? {
-            if seen_exact.insert(norm_key(&p)) {
+            let key = canonical_key(&p).map_err(|e| {
+                CoreError::config(format!("cannot canonicalize protected path '{p}': {e}"))
+            })?;
+            if seen_exact.insert(key) {
                 exact.push(p);
             }
         }
