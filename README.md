@@ -320,14 +320,14 @@ python tests\test_smoke.py
 
 当前是单个线程逐项遍历；NTFS 卷上会走目录项批量枚举的快路径，非 NTFS 卷会自动回退到逐项慢路径。原始 NTFS/MFT 解析、并行扫描、Windows 原生回收站接口、SQLite 台账、按文件内容判重都还没实现。
 
-**v0.2.1 修复说明（8.3 短路径保护）：** v0.2.0 的 `scripts/recycle_exact.ps1` 只做字符串前缀比较，当 `DISK_STEWARD_EXTRA_PROTECTED` 用 8.3 短路径别名（如 `C:\Users\RUNNER~1\...`）而目标是长路径时，额外保护可能匹配不上。v0.2.1 已修复：回收脚本和 Rust 内核先把短路径/长路径、大小写、正反斜杠、尾斜杠统一规范化，再判断保护目录重叠（含保护目录自身、祖先和目标在保护内三种关系）；新增短路径回归测试并在本地通过，CI 结果在发布后回填。额外保护配置非法时会直接拒绝回收（失败即关闭）。
+**v0.2.1 修复说明（8.3 短路径保护）：** v0.2.0 的 `scripts/recycle_exact.ps1` 只做字符串前缀比较，当 `DISK_STEWARD_EXTRA_PROTECTED` 用 8.3 短路径别名（如 `C:\Users\RUNNER~1\...`）而目标是长路径时，额外保护可能匹配不上。v0.2.1 已修复：回收脚本和 Rust 内核先把短路径/长路径、大小写、正反斜杠、尾斜杠统一规范化，再判断保护目录重叠（含保护目录自身、祖先和目标在保护内三种关系）；新增短路径回归测试并在本地与 CI 通过（见下）。额外保护配置非法时会直接拒绝回收（失败即关闭）。
 
 ## 项目状态与验证
 
-- 当前源码版本：v0.2.1（见 `scripts/disk_steward_core/Cargo.toml`）；v0.2.1 修复版本发布流程中，发布后回填资产 SHA-256 与 CI 结果。
-- 2026-12-22 本地验证（v0.2.1 修复分支）：`cargo test --locked` 55 项通过、0 项失败（含新增短路径 Rust 单测）；`python tests/test_smoke.py` 全部通过（`ALL SMOKE TESTS PASSED`，含短/长路径双向、保护自身/祖先、保护外不误伤、默认保护路径和合法现有路径 check-only 用例）；`python scripts/disk_steward.py --version` 输出 `disk-steward-core 0.2.1`。
-- 预编译内核单独放在本仓 [Releases](https://github.com/RD2100/disk-steward/releases) 页面（不入库）。v0.2.0 已发布：tag `v0.2.0`，资产 `disk-steward-core-v0.2.0-windows-x64.exe`（SHA-256 `023A8D39F75E7A4E391EBB342534761B149B51C92F3AA2CB30FF30E1CF83EAFF`）与 `.sha256` 校验文件；每个版本的 Release 说明写明对应 tag、构建方式、SHA-256 与验证结果。v0.2.1 的 Release 发布后补充。
-- GitHub Actions：仓库配置了 `Governance` 和 `Windows checks` 两个工作流。v0.2.0 曾因 `Windows checks` 在 `Run smoke test` 失败（8.3 短路径保护绕过）暴露缺陷；v0.2.1 已修复该根因并补充回归测试，实际 CI 结果在发布后回填。这里不放 CI 通过徽章，也没有删改或降低门禁。
+- 当前源码版本：v0.2.1（见 `scripts/disk_steward_core/Cargo.toml`）；tag `v0.2.1` 指向合并提交 `0980676bdefa91d3cf28479dccb8ac46f01e9bc8`。
+- 2026-12-22 本地与 CI 验证（v0.2.1）：`cargo test --locked` 55 项通过、0 项失败（含新增短路径 Rust 单测）；`python tests/test_smoke.py` 全部通过（`ALL SMOKE TESTS PASSED`，8.3 短路径探针 `active=True`，含短/长路径双向、保护自身/祖先、保护外不误伤、默认保护路径和合法现有路径 check-only 用例）；`python scripts/disk_steward.py --version` 输出 `disk-steward-core 0.2.1`。
+- 预编译内核单独放在本仓 [Releases](https://github.com/RD2100/disk-steward/releases) 页面（不入库）。v0.2.1 已发布：正式 Release https://github.com/RD2100/disk-steward/releases/tag/v0.2.1 ，资产 `disk-steward-core-v0.2.1-windows-x64.exe`（846,848 字节，SHA-256 `236BD11383426FB0081A94E08081674537A0C6B5A2133FBC5A77A2B6B271C6A0`）与 `disk-steward-core-v0.2.1-windows-x64.exe.sha256`（107 字节，SHA-256 `EFB1633EB56C4A9CE93C41267AB40A1FCA9D6DAC69FD4B1B402817F9DC4C157A`）；从 tag 干净克隆构建，匿名下载回验哈希一致。v0.2.0 历史资产：tag `v0.2.0`，`disk-steward-core-v0.2.0-windows-x64.exe`（SHA-256 `023A8D39F75E7A4E391EBB342534761B149B51C92F3AA2CB30FF30E1CF83EAFF`）与 `.sha256`。每个版本的 Release 说明写明对应 tag、构建方式、SHA-256 与验证结果。
+- GitHub Actions：仓库配置了 `Governance` 和 `Windows checks` 两个工作流，门禁未删改或降低。v0.2.0 曾因 `Windows checks` 在 `Run smoke test` 失败（8.3 短路径保护绕过）暴露缺陷；v0.2.1 已修复根因并通过真实 CI：PR #2 `Governance` run `50857567386` success、`Windows checks` run `50857567293` success；合并后 `main`（`0980676`）`Governance` run `50858904849` success、`Windows checks` run `50858905154` success（均 55 项单测通过、smoke 全部通过、8.3 短路径真实生效）。这里不放 CI 通过徽章。
 - 待办与发布约定见 [docs/README.md](docs/README.md)。
 
 ## License
