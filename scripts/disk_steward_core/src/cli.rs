@@ -10,7 +10,7 @@ use crate::fs::{FsProbe, WindowsFs};
 use crate::ledger::export_ledger;
 use crate::model::ScanOptions;
 use crate::output;
-use crate::path::{norm_key, parse_abs_path};
+use crate::path::{canonical_key, parse_abs_path};
 use crate::plan::{create_plan, load_plan, write_plan};
 use crate::policy::{ConfigPolicy, ProtectionPolicy};
 use crate::precheck::{build_precheck_result, parse_ids, run_precheck};
@@ -223,7 +223,7 @@ fn load_runtime(config_arg: Option<&str>) -> CoreResult<(RulesConfig, ConfigPoli
     let skill_dir = skill_dir_from_exe();
     let env_config = std::env::var(CONFIG_ENV).ok();
     let cfg = config::load_config(config_arg, &skill_dir, env_config.as_deref())?;
-    let policy = ConfigPolicy::from_config(&cfg);
+    let policy = ConfigPolicy::from_config(&cfg)?;
     let rules = RuleSet::from_config(&cfg);
     Ok((cfg, policy, rules))
 }
@@ -234,7 +234,7 @@ fn run_scan(args: ScanArgs) -> CoreResult<i32> {
     policy.check(&root)?;
 
     let out_path = parse_abs_path(&args.out)?;
-    if norm_key(&root) == norm_key(&out_path) {
+    if canonical_key(&root)? == canonical_key(&out_path)? {
         return Err(CoreError::usage("output directory must not equal scan root"));
     }
 

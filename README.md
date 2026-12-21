@@ -1,7 +1,7 @@
 # disk-steward
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-![core version](https://img.shields.io/badge/core-0.2.0-blue.svg)
+![core version](https://img.shields.io/badge/core-0.2.1-blue.svg)
 
 disk-steward 是一个给 Windows 用的本地磁盘清理工具。它会先只读扫描目录，告诉你哪些缓存和构建产物可以清理、占了多少空间、风险高不高；**只有你明确同意以后，它才会按精确路径把选中的东西送进回收站**，并留下能导出的清理台账。
 
@@ -80,14 +80,14 @@ python scripts\disk_steward.py plan <示例目录>\_out\inventory.json --out <�
 
 ### 方式一：下载预编译内核（推荐）
 
-1. 打开本仓库的 [Releases](https://github.com/RD2100/disk-steward/releases) 页面，找到 v0.2.0 对应的 Release，下载这两个文件（如果页面里暂时还没有 v0.2.0 的 Release，请先用下面的方式二从源码构建）：
-   - `disk-steward-core-v0.2.0-windows-x64.exe`
-   - `disk-steward-core-v0.2.0-windows-x64.exe.sha256`
+1. 打开本仓库的 [Releases](https://github.com/RD2100/disk-steward/releases) 页面，找到 v0.2.1 对应的 Release，下载这两个文件：
+   - `disk-steward-core-v0.2.1-windows-x64.exe`
+   - `disk-steward-core-v0.2.1-windows-x64.exe.sha256`
 2. 核对哈希（两个值应一致，大小写不敏感）：
 
    ```powershell
-   Get-FileHash .\disk-steward-core-v0.2.0-windows-x64.exe -Algorithm SHA256
-   Get-Content .\disk-steward-core-v0.2.0-windows-x64.exe.sha256
+   Get-FileHash .\disk-steward-core-v0.2.1-windows-x64.exe -Algorithm SHA256
+   Get-Content .\disk-steward-core-v0.2.1-windows-x64.exe.sha256
    ```
 
 3. 下载本仓库代码（`git clone https://github.com/RD2100/disk-steward.git`，或在 Releases 页面下载 Source code 压缩包并解压）。
@@ -95,7 +95,7 @@ python scripts\disk_steward.py plan <示例目录>\_out\inventory.json --out <�
 
    ```powershell
    New-Item -ItemType Directory -Force scripts\bin | Out-Null
-   Copy-Item .\disk-steward-core-v0.2.0-windows-x64.exe .\scripts\bin\disk-steward-core.exe
+   Copy-Item .\disk-steward-core-v0.2.1-windows-x64.exe .\scripts\bin\disk-steward-core.exe
    ```
 
 5. 确认能用：
@@ -106,14 +106,14 @@ python scripts\disk_steward.py plan <示例目录>\_out\inventory.json --out <�
    python scripts\disk_steward.py --version
    ```
 
-   最后一条应输出 `disk-steward-core 0.2.0`。
+   最后一条应输出 `disk-steward-core 0.2.1`。
 
 ### 方式二：从源码构建
 
 需要 Rust 稳定版工具链（本仓库按 cargo/rustc 1.100.1 验证）。在仓库根目录执行：
 
 ```powershell
-# 1) Rust 单测（53 项）
+# 1) Rust 单测（全部通过）
 cargo test --locked --manifest-path scripts\disk_steward_core\Cargo.toml
 
 # 2) 构建 release 内核
@@ -249,6 +249,8 @@ python scripts\disk_steward.py apply <输出目录>\plan.json --ids <id1,id2> --
 |---|---|
 | `DISK_STEWARD_RULES` | 规则文件路径（`--config` 优先） |
 | `DISK_STEWARD_EXTRA_PROTECTED` | 只给 `scripts/recycle_exact.ps1` 用的额外保护目录（英文分号分隔）；内核的 scan / plan / precheck / apply 不读它 |
+
+`DISK_STEWARD_EXTRA_PROTECTED` 和规则文件里的保护路径都会先把 8.3 短路径名与长路径、大小写、正反斜杠和尾斜杠统一规范化，再做包含关系比较。额外保护条目如果不是盘符绝对路径、或包含通配符、UNC/设备路径、`..`，回收脚本会直接报错拒绝（失败即关闭），不会静默忽略。
 | `DISK_STEWARD_CORE_EXE` | 只给 `tests/test_smoke.py` 指定别处已构建的内核 |
 
 ## 退出码与输出文件
@@ -318,14 +320,14 @@ python tests\test_smoke.py
 
 当前是单个线程逐项遍历；NTFS 卷上会走目录项批量枚举的快路径，非 NTFS 卷会自动回退到逐项慢路径。原始 NTFS/MFT 解析、并行扫描、Windows 原生回收站接口、SQLite 台账、按文件内容判重都还没实现。
 
-**已知缺陷（v0.2.0）：** `scripts/recycle_exact.ps1` 的保护路径前缀比较没有统一 8.3 短路径与长路径。普通长路径场景工作正常；当 `DISK_STEWARD_EXTRA_PROTECTED` 用短路径别名（如 `C:\Users\RUNNER~1\...`）而传入路径是长路径时，额外保护可能匹配不上。修复前不要用短路径别名配置保护目录；修复会按代码改动流程走 PR 并补短路径用例。
+**v0.2.1 修复说明（8.3 短路径保护）：** v0.2.0 的 `scripts/recycle_exact.ps1` 只做字符串前缀比较，当 `DISK_STEWARD_EXTRA_PROTECTED` 用 8.3 短路径别名（如 `C:\Users\RUNNER~1\...`）而目标是长路径时，额外保护可能匹配不上。v0.2.1 已修复：回收脚本和 Rust 内核先把短路径/长路径、大小写、正反斜杠、尾斜杠统一规范化，再判断保护目录重叠（含保护目录自身、祖先和目标在保护内三种关系）；新增短路径回归测试并在本地通过，CI 结果在发布后回填。额外保护配置非法时会直接拒绝回收（失败即关闭）。
 
 ## 项目状态与验证
 
-- 当前版本：v0.2.0（见 `scripts/disk_steward_core/Cargo.toml`）。
-- 2026-12-22 本地验证（tag `v0.2.0` 源码，从正式仓库干净克隆）：`cargo test --locked` 53 项通过、0 项失败；`python tests/test_smoke.py` 全部通过（`ALL SMOKE TESTS PASSED`）；`python scripts/disk_steward.py --version` 输出 `disk-steward-core 0.2.0`。
-- 预编译内核单独放在本仓 [Releases](https://github.com/RD2100/disk-steward/releases) 页面（不入库）。v0.2.0 已发布：tag `v0.2.0`，资产 `disk-steward-core-v0.2.0-windows-x64.exe`（SHA-256 `023A8D39F75E7A4E391EBB342534761B149B51C92F3AA2CB30FF30E1CF83EAFF`）与 `.sha256` 校验文件；每个版本的 Release 说明写明对应 tag、构建方式、SHA-256 与验证结果。
-- GitHub Actions：仓库配置了 `Governance` 和 `Windows checks` 两个工作流。首次推送时两次运行因账户计费/支出上限未启动（注解原文：`The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings`）；2026-12-22 仓库转为 public 后重跑（attempt 2）：`Governance` 通过；`Windows checks` 启动后通过了 Rust 单测（53 passed）与 release 构建，但在 `Run smoke test` 失败（`extra-protected rc=0`）。本地复现根因是 `scripts/recycle_exact.ps1` 的保护路径比较没有统一 8.3 短路径与长路径（GitHub runner 的 `TEMP` 为 `C:\Users\RUNNER~1\...` 短路径，与展开成长路径的 `-LiteralPath` 不匹配，测试夹具被真的回收）。这是 v0.2.0 的已知缺陷，修复前请不要用短路径别名配置保护目录。这里不放 CI 通过徽章，也没有为了变绿删改门禁。
+- 当前源码版本：v0.2.1（见 `scripts/disk_steward_core/Cargo.toml`）；v0.2.1 修复版本发布流程中，发布后回填资产 SHA-256 与 CI 结果。
+- 2026-12-22 本地验证（v0.2.1 修复分支）：`cargo test --locked` 55 项通过、0 项失败（含新增短路径 Rust 单测）；`python tests/test_smoke.py` 全部通过（`ALL SMOKE TESTS PASSED`，含短/长路径双向、保护自身/祖先、保护外不误伤、默认保护路径和合法现有路径 check-only 用例）；`python scripts/disk_steward.py --version` 输出 `disk-steward-core 0.2.1`。
+- 预编译内核单独放在本仓 [Releases](https://github.com/RD2100/disk-steward/releases) 页面（不入库）。v0.2.0 已发布：tag `v0.2.0`，资产 `disk-steward-core-v0.2.0-windows-x64.exe`（SHA-256 `023A8D39F75E7A4E391EBB342534761B149B51C92F3AA2CB30FF30E1CF83EAFF`）与 `.sha256` 校验文件；每个版本的 Release 说明写明对应 tag、构建方式、SHA-256 与验证结果。v0.2.1 的 Release 发布后补充。
+- GitHub Actions：仓库配置了 `Governance` 和 `Windows checks` 两个工作流。v0.2.0 曾因 `Windows checks` 在 `Run smoke test` 失败（8.3 短路径保护绕过）暴露缺陷；v0.2.1 已修复该根因并补充回归测试，实际 CI 结果在发布后回填。这里不放 CI 通过徽章，也没有删改或降低门禁。
 - 待办与发布约定见 [docs/README.md](docs/README.md)。
 
 ## License
