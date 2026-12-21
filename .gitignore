@@ -1,0 +1,52 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# --- security hardening addendum 2026-12-18: ignore secrets / local files / build artifacts ---
+# [env]
+.env
+.env.*
+!.env.example
+!.env.template
+!.env.sample
+!.env.dist
+!.env.*.example
+!.env.*.template
+!.env.*.sample
+!.env.*.dist
+# [key]
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+# [local]
+local.properties
+*.local
+*.local.*
+!config/rules.local.example.json
+settings.local.json
+# [os]
+Thumbs.db
+desktop.ini
+.DS_Store
+# [build]
+node_modules/
+dist/
+build/
+target/
+.venv/
+venv/
+.gradle/
+.next/
+coverage/
+.mypy_cache/
+
+# --- disk-steward build output: 不提交预编译内核与其它可执行文件 ---
+scripts/bin/
+*.exe

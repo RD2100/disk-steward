@@ -1,0 +1,37 @@
+name: Governance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  governance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check project skeleton
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+          for f in README.md AGENTS.md docs/README.md docs/archive/README.md; do
+            if [ ! -f "$f" ]; then
+              echo "::error file=$f::missing required governance entry"
+              failed=1
+            fi
+          done
+          for f in HANDOFF.md STATUS.md CLAUDE.md NEXT_AGENT_HANDOFF.md LAUNCH_NOW.md; do
+            if [ -e "$f" ]; then
+              echo "::error file=$f::root work-in-progress document; move it under docs/"
+              failed=1
+            fi
+          done
+          if git ls-files --error-unmatch project.private.config.json >/dev/null 2>&1; then
+            echo "::error file=project.private.config.json::private WeChat config must not be tracked"
+            failed=1
+          fi
+          exit "$failed"
