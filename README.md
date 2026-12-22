@@ -7,6 +7,26 @@ disk-steward 是一个给 Windows 用的本地磁盘清理工具。它会先只�
 
 它适合想清理磁盘、又怕误删东西的人，也适合把“扫描 → 列候选 → 你确认 → 执行 → 记账”这套流程交给 AI Agent 去跑的人。它不是一键加速工具，不会自动清空回收站，也不会替你做删除决定。
 
+## 定位
+
+- 为什么做：给 Windows 用的本地磁盘清理工具——先只读扫描，列出可清理的缓存/构建产物、占多少、风险多高；只有你明确同意，才按精确路径把选中的东西送进回收站，并留一份能导出的台账。
+- 给谁用：想清理磁盘又怕误删的 Windows 用户，以及替用户跑「扫描 → 列候选 → 确认 → 执行 → 记账」的 AI Agent（配 rd-skill 里的技能入口）。
+- 什么算做成：Windows x64 上能跑通「只读扫描 → 候选计划 → 预检 → 人工确认/批准 → 只送回收站 → CSV 台账」全流程，保护目录、链接、时间窗这些安全校验都生效，测试和 CI 通过（v0.2.1 已达到）；README「常见问题与已知限制」里还没做的（原始 NTFS/MFT 解析、并行扫描、Windows 原生回收站接口、SQLite 台账、按文件内容判重）算后续。
+- 不做什么：不做一键加速、不做一键全自动清空；不自动清空回收站；不替用户做删除决定；不把回收失败降级成永久删除；不跟随 junction / symlink / reparse point；不适配非 Windows；本仓不放技能文档（SKILL.md、references 在 RD2100/rd-skill）；不提交 exe、target/、scripts/bin/ 和本机私有规则。
+
+## 现在
+
+- 状态：主线，v0.2.1 已公开发布（2026-12-22，带预编译内核）；main 最新 bbeefe0。
+- 下一步：把本机已装技能目录的 SKILL.md、references 与 RD2100/rd-skill 的 skills/disk-steward/ 对齐（docs/README.md 里唯一没勾的 TODO）；按需补 README 已知限制里的未实现项。
+- 已知坑：v0.2.0 有 Windows 8.3 短路径保护绕过缺陷，现已标成旧版并撤下资产，别再用；「已送回收站」不等于空间已释放；回收站有容量上限，大文件可能装不进、部分方式下会被直接删除；盘根 X:\ 不能直接清，整盘要按顶层目录分段扫；扫描限额默认 200,000 项 / 300 秒（硬上限 4,000,000 / 14,400），被截断的 inventory.json 会被 plan 拒绝；批准 2 小时有效、确认时间不能超前 300 秒；只支持 Windows x64 + Python 3.13 + PowerShell 7；扫描目前是单线程。
+
+## 入口
+
+- 时间线：[docs/时间线.md](docs/时间线.md)
+- 资料索引：[docs/资料索引.md](docs/资料索引.md)
+- 运行/验证：`cargo test --locked --manifest-path scripts/disk_steward_core/Cargo.toml`、`python tests/test_smoke.py`；GitHub Actions 有 Governance、Windows checks 两个工作流
+- 关键文档：[AGENTS.md](AGENTS.md)、[docs/README.md](docs/README.md)、[docs/archive/README.md](docs/archive/README.md)、[Releases](https://github.com/RD2100/disk-steward/releases)、技能入口 https://github.com/RD2100/rd-skill/tree/main/skills/disk-steward
+
 ## 目录
 
 - [这是什么](#这是什么)
